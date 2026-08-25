@@ -1,0 +1,35 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "functions": [
+    {
+      "codebase": "default",
+      "source": "functions"
+    }
+  ],
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "booksapp-139f6",
+          "appId": "1:327839768416:android:d4f8b10f2024dd55398805",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "booksapp-139f6",
+          "configurations": {
+            "android": "1:327839768416:android:d4f8b10f2024dd55398805",
+            "ios": "1:327839768416:ios:3e22b3684bae8a03398805"
+          }
+        }
+      }
+    }
+  }
+}

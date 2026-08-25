@@ -1,0 +1,35 @@
+name: bookstore_app
+description: "Complete Book Store app: Flutter + Firebase + Provider."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.11.5
+
+dependencies:
+  cached_network_image: ^3.4.1
+  carousel_slider: ^5.0.0
+  cloud_firestore: ^6.8.0
+  firebase_auth: ^6.5.7
+  firebase_core: ^4.13.0
+  firebase_messaging: ^16.0.0
+  flutter:
+    sdk: flutter
+  flutter_rating_bar: ^4.0.1
+  flutter_slidable: ^3.1.2
+  google_sign_in: ^7.2.0
+  http: ^1.6.0
+  image_picker: ^1.2.3
+  intl: ^0.20.3
+  provider: ^6.1.4
+  shared_preferences: ^2.5.5
+  shimmer: ^3.0.0
+  uuid: ^4.6.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

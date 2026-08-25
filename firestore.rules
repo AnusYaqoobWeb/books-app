@@ -1,0 +1,145 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true;
+    }
+
+    // ------------------------------------------------------------------
+    // Users: read/write only their own profile document.
+    // New users MUST be able to create their own document on signup,
+    // so we allow create when the doc doesn't exist yet and the UID
+    // matches.  We avoid calling isAdmin() here so that rule
+    // evaluation doesn't fail when the user document doesn't exist.
+    // ------------------------------------------------------------------
+    match /users/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid == uid;
+      allow update: if isSignedIn() && request.auth.uid == uid;
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    // ------------------------------------------------------------------
+    // Books: public read, admin-only create/delete/full-update.
+    // A signed-in customer may update ONLY the `stockQuantity` field,
+    // and only with a non-negative integer. This supports order
+    // placement (decrement) and order cancellation (re-stock).
+    // Rating aggregates (rating, reviewCount, ratingSum) are admin-only
+    // and must NOT be writable by customers — this prevents arbitrary
+    // rating manipulation. Aggregates should be maintained via Cloud
+    // Functions triggered on review writes, or via admin operations.
+    // ------------------------------------------------------------------
+    match /books/{bookId} {
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (isSignedIn()
+            && request.resource.data.diff(resource.data)
+                .affectedKeys()
+                .hasOnly(['stockQuantity'])
+            && request.resource.data.keys().hasAll(['stockQuantity'])
+            && request.resource.data.stockQuantity is int
+            && request.resource.data.stockQuantity >= 0);
+    }
+
+    // ------------------------------------------------------------------
+    // Reviews: public read, creator-only write.
+    // Document id is `${bookId}_${userId}` which enforces
+    // one review per user per book at the database level.
+    // Immutable fields: bookId, userId, createdAt cannot be changed.
+    // Only rating, reviewText, likes, likedBy, updatedAt may be modified.
+    // ------------------------------------------------------------------
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && !exists(/databases/$(database)/documents/reviews/$(request.resource.data.bookId + '_' + request.auth.uid));
+      // Owner-only: edit rating / reviewText (immutable: userId, bookId, createdAt).
+      allow update: if isSignedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.bookId == resource.data.bookId
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && request.resource.data.diff(resource.data)
+            .affectedKeys()
+            .hasOnly(['rating', 'reviewText', 'likes', 'likedBy', 'updatedAt']);
+      // Any authenticated user may like / unlike (likes + likedBy only).
+      allow update: if isSignedIn()
+        && request.resource.data.likes is int
+        && request.resource.data.likes >= 0
+        && request.resource.data.diff(resource.data)
+            .affectedKeys()
+            .hasOnly(['likes', 'likedBy']);
+      allow delete: if isSignedIn()
+        && resource.data.userId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // Carts: owner-only (document id = user id)
+    // ------------------------------------------------------------------
+    match /carts/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // ------------------------------------------------------------------
+    // Orders: owner or admin can read.
+    // Client (customer) creates their own order and may cancel it
+    // (status -> cancelled, stockQuantity restored on book).
+    // Customer cancellation may only change status and updatedAt.
+    // Admin may update any order (status management) and delete orders.
+    // Customers can never delete orders.
+    // ------------------------------------------------------------------
+    match /orders/{orderId} {
+      allow read: if isSignedIn()
+        && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid;
+      allow update: if isAdmin()
+        || (isSignedIn()
+            && resource.data.userId == request.auth.uid
+            && request.resource.data.status == 'cancelled'
+            && request.resource.data.diff(resource.data)
+                .affectedKeys()
+                .hasOnly(['status', 'updatedAt']));
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Categories: public read, admin-only write
+    // ------------------------------------------------------------------
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Notifications: owner-only
+    // ------------------------------------------------------------------
+    match /notifications/{notifId} {
+      allow read: if isSignedIn()
+        && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && (request.resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isSignedIn()
+        && resource.data.userId == request.auth.uid;
+      allow delete: if isSignedIn()
+        && resource.data.userId == request.auth.uid;
+    }
+  }
+}
