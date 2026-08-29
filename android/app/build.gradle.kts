@@ -41,3 +41,9 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Official AndroidX SplashScreen library for the Android 12+ native
+    // launch screen (provides windowSplashScreen* theme attributes).
+    implementation("androidx.core:core-splashscreen:1.0.1")
+}

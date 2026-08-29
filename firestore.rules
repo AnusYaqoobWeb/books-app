@@ -16,17 +16,52 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true;
     }
 
+    // Returns the accountStatus field for the given uid, defaulting to
+    // "active" when the field is missing (backward compatibility).
+    function accountStatus(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid))
+        && get(/databases/$(database)/documents/users/$(uid)).data.accountStatus == "active"
+        ? "active"
+        : (exists(/databases/$(database)/documents/users/$(uid))
+            ? get(/databases/$(database)/documents/users/$(uid)).data.accountStatus
+            : "active");
+    }
+
+    function isActiveUser(uid) {
+      return accountStatus(uid) == "active";
+    }
+
     // ------------------------------------------------------------------
     // Users: read/write only their own profile document.
     // New users MUST be able to create their own document on signup,
     // so we allow create when the doc doesn't exist yet and the UID
     // matches.  We avoid calling isAdmin() here so that rule
     // evaluation doesn't fail when the user document doesn't exist.
+    //
+    // Admins may update ONLY the account-status fields on another user's
+    // document. This is restricted to exactly these keys so admins
+    // cannot modify profile data, isAdmin, or other fields.
     // ------------------------------------------------------------------
     match /users/{uid} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() && request.auth.uid == uid;
-      allow update: if isSignedIn() && request.auth.uid == uid;
+      allow update: if isSignedIn() && (
+        // Owner: can update their own profile fields (but NOT accountStatus)
+        (request.auth.uid == uid
+            && !request.resource.data.diff(resource.data)
+                .affectedKeys()
+                .hasAny(['accountStatus', 'statusChangedAt', 'statusChangedBy', 'statusReason']))
+        // Admin: can update ONLY the four account-status fields on any user
+        || (isAdmin()
+            && request.resource.data.diff(resource.data)
+                .affectedKeys()
+                .hasOnly([
+                  'accountStatus',
+                  'statusChangedAt',
+                  'statusChangedBy',
+                  'statusReason',
+                ]))
+      );
       allow delete: if isSignedIn() && request.auth.uid == uid;
     }
 
@@ -51,6 +86,14 @@ service cloud.firestore {
             && request.resource.data.keys().hasAll(['stockQuantity'])
             && request.resource.data.stockQuantity is int
             && request.resource.data.stockQuantity >= 0);
+    }
+
+    // ------------------------------------------------------------------
+    // Authors: public read, admin-only create/update/delete.
+    // ------------------------------------------------------------------
+    match /authors/{authorId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
     }
 
     // ------------------------------------------------------------------
@@ -104,12 +147,16 @@ service cloud.firestore {
     // Customer cancellation may only change status and updatedAt.
     // Admin may update any order (status management) and delete orders.
     // Customers can never delete orders.
+    //
+    // SECURITY: Order creation is blocked for suspended/banned users.
+    // The isActiveUser helper reads the user's accountStatus field.
     // ------------------------------------------------------------------
     match /orders/{orderId} {
       allow read: if isSignedIn()
         && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isSignedIn()
-        && request.resource.data.userId == request.auth.uid;
+        && request.resource.data.userId == request.auth.uid
+        && (isActiveUser(request.auth.uid) || isAdmin());
       allow update: if isAdmin()
         || (isSignedIn()
             && resource.data.userId == request.auth.uid
@@ -140,6 +187,16 @@ service cloud.firestore {
         && resource.data.userId == request.auth.uid;
       allow delete: if isSignedIn()
         && resource.data.userId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // Admin Actions (audit log): admin-only read/write.
+    // Stores moderation records: suspend, ban, reactivate, delete_profile.
+    // ------------------------------------------------------------------
+    match /adminActions/{actionId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin();
+      allow update, delete: if false;
     }
   }
 }

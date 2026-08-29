@@ -171,6 +171,16 @@ class OrderDetailScreen extends StatelessWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
+                      if (item.originalPrice > 0 &&
+                          item.originalPrice != item.price)
+                        Text(
+                          Formatters.price(item.originalPrice),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            decoration: TextDecoration.lineThrough,
+                            decorationColor: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
                       Text(
                         '${Formatters.price(item.price)} × ${item.quantity}',
                         style: theme.textTheme.bodySmall?.copyWith(

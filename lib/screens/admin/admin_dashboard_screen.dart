@@ -43,6 +43,21 @@ class AdminDashboardScreen extends StatelessWidget {
             ),
             _actionCard(
               context,
+              icon: Icons.people_outline,
+              title: AppStrings.manageAuthors,
+              subtitle: 'Add, edit or remove authors',
+              onTap: () => Navigator.of(context).pushNamed(AppRoutes.adminAuthors),
+            ),
+            _actionCard(
+              context,
+              icon: Icons.category_outlined,
+              title: 'Manage Categories',
+              subtitle: 'Add, edit or remove genre categories',
+              onTap: () =>
+                  Navigator.of(context).pushNamed(AppRoutes.adminCategories),
+            ),
+            _actionCard(
+              context,
               icon: Icons.receipt_long_outlined,
               title: 'Manage Orders',
               subtitle: 'Update statuses and search by order ID',

@@ -93,6 +93,27 @@ class BookCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                if (book.hasValidSale)
+                  Positioned(
+                    top: 6,
+                    left: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppColors.error,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        '${book.discountPercentage}% OFF',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
             const SizedBox(height: 8),
@@ -115,13 +136,30 @@ class BookCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              Formatters.price(book.price),
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: AppColors.primary,
-                fontWeight: FontWeight.w700,
+            if (book.hasValidSale) ...[
+              Text(
+                Formatters.price(book.price),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  decoration: TextDecoration.lineThrough,
+                  decorationColor: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
+              Text(
+                Formatters.price(book.effectivePrice),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ] else
+              Text(
+                Formatters.price(book.price),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
           ],
         ),
       ),

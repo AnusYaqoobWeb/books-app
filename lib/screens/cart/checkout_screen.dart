@@ -158,8 +158,53 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _placeOrder(CartProvider cart) async {
     final orderProvider = context.read<OrderProvider>();
+    final auth = context.read<AuthProvider>();
+
+    // Defense-in-depth: verify account status before attempting order creation.
+    // The Firestore Security Rule is the real authority; this is UX protection.
+    if (auth.isAccountBanned) {
+      if (!mounted) return;
+      _showAccountRestrictedDialog(
+        'Account Banned',
+        auth.accountStatusReason?.isNotEmpty == true
+            ? 'Your account has been banned.\n\nReason: ${auth.accountStatusReason}'
+            : 'Your account has been banned. You cannot place orders.',
+      );
+      return;
+    }
+    if (auth.isAccountSuspended) {
+      if (!mounted) return;
+      _showAccountRestrictedDialog(
+        'Account Suspended',
+        auth.accountStatusReason?.isNotEmpty == true
+            ? 'Your account is temporarily suspended.\n\nReason: ${auth.accountStatusReason}'
+            : 'Your account is temporarily suspended. You cannot place orders.',
+      );
+      return;
+    }
+
     setState(() => _busy = true);
     try {
+      // Re-fetch latest user doc to catch status changes during checkout.
+      final latestUser = await context.read<FirestoreService>().getUser(
+            auth.firebaseUser?.uid ?? '',
+          );
+      if (latestUser != null && !latestUser.isActive) {
+        if (!mounted) return;
+        final isBanned = latestUser.isBanned;
+        _showAccountRestrictedDialog(
+          isBanned ? 'Account Banned' : 'Account Suspended',
+          isBanned
+              ? (latestUser.statusReason?.isNotEmpty == true
+                  ? 'Your account has been banned.\n\nReason: ${latestUser.statusReason}'
+                  : 'Your account has been banned. You cannot place orders.')
+              : (latestUser.statusReason?.isNotEmpty == true
+                  ? 'Your account is temporarily suspended.\n\nReason: ${latestUser.statusReason}'
+                  : 'Your account is temporarily suspended. You cannot place orders.'),
+        );
+        return;
+      }
+
       final order = await orderProvider.createOrder(
         items: cart.cart!.items,
         totalAmount: cart.total,
@@ -177,6 +222,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _showAccountRestrictedDialog(String title, String message) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        icon: const Icon(Icons.block, color: AppColors.error, size: 48),
+        title: Text(title),
+        content: Text(message, textAlign: TextAlign.center),
+        actions: [
+          FilledButton(
+            onPressed: () {
+              Navigator.of(context).pop(); // close dialog
+              Navigator.of(context).pop(); // go back from checkout
+            },
+            child: const Text('Go Back'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _addAddress() async {

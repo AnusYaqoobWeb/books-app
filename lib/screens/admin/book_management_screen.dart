@@ -310,13 +310,34 @@ class _BookAdminTile extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        '${Formatters.price(book.price)} \u00B7 Stock: ${book.stockQuantity}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w600,
+                      if (book.hasValidSale)
+                        Row(
+                          children: [
+                            Text(
+                              '${Formatters.price(book.price)} ',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                                decoration: TextDecoration.lineThrough,
+                                decorationColor: cs.onSurfaceVariant,
+                              ),
+                            ),
+                            Text(
+                              '${Formatters.price(book.effectivePrice)} · Stock: ${book.stockQuantity}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Text(
+                          '${Formatters.price(book.price)} · Stock: ${book.stockQuantity}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),

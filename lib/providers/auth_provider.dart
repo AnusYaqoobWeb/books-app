@@ -43,6 +43,13 @@ class AuthProvider extends ChangeNotifier {
   bool get sendingVerification => _sendingVerification;
   bool get deleting => _deleting;
 
+  /// Account status helpers — default to active for backward compatibility.
+  String get accountStatus => _user?.accountStatus ?? AppUser.statusActive;
+  bool get isAccountActive => _user?.isActive ?? true;
+  bool get isAccountSuspended => _user?.isSuspended ?? false;
+  bool get isAccountBanned => _user?.isBanned ?? false;
+  String? get accountStatusReason => _user?.statusReason;
+
   /// True once the Firestore user document has been read at least once.
   /// Distinguishes "still loading profile" from "not logged in".
   bool get profileLoaded => _profileLoaded;

@@ -4,17 +4,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config/app_theme.dart';
 import 'config/constants.dart';
+import 'models/author.dart';
 import 'models/book.dart';
 import 'models/review.dart';
 import 'providers/auth_provider.dart';
 import 'providers/book_provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/order_provider.dart';
+import 'providers/product_feed_provider.dart';
 import 'providers/theme_provider.dart';
 import 'screens/admin/add_book_screen.dart';
 import 'screens/admin/admin_dashboard_screen.dart';
 import 'screens/admin/admin_users_screen.dart';
 import 'screens/admin/book_management_screen.dart';
+import 'screens/admin/manage_authors_screen.dart';
+import 'screens/admin/manage_categories_screen.dart';
 import 'screens/admin/order_management_screen.dart';
 import 'screens/auth/forgot_password_screen.dart';
 import 'screens/auth/login_screen.dart';
@@ -24,6 +28,7 @@ import 'screens/cart/cart_screen.dart';
 import 'screens/cart/checkout_screen.dart';
 import 'screens/cart/order_success_screen.dart';
 import 'screens/detail/add_review_screen.dart';
+import 'screens/detail/author_books_screen.dart';
 import 'screens/detail/book_detail_screen.dart';
 import 'screens/home/genre_books_screen.dart';
 import 'screens/main_shell.dart';
@@ -35,7 +40,10 @@ import 'screens/profile/notifications_screen.dart';
 import 'screens/profile/payment_methods_screen.dart';
 import 'screens/profile/profile_screen.dart';
 import 'screens/profile/settings_screen.dart';
+import 'screens/profile/about_app_screen.dart';
+import 'screens/profile/privacy_policy_screen.dart';
 import 'screens/search/search_screen.dart';
+import 'screens/splash_screen.dart';
 import 'screens/wishlist/wishlist_screen.dart';
 import 'services/auth_service.dart';
 import 'services/cloudinary_service.dart';
@@ -57,7 +65,7 @@ class _BookstoreAppState extends State<BookstoreApp> {
   late final AuthService _authService;
   late final NotificationService _notifications;
 
-  /// Determines the first route based on whether onboarding was completed.
+  /// Always starts at the splash screen, which routes to onboarding/home.
   late final String _initialRoute;
 
   @override
@@ -67,10 +75,9 @@ class _BookstoreAppState extends State<BookstoreApp> {
     _authService = AuthService();
     _notifications = NotificationService(firestore: _firestore);
 
-    final onboardingSeen =
-        widget.prefs.getBool(AppConfig.onboardingSeenKey) ?? false;
-    _initialRoute =
-        onboardingSeen ? AppRoutes.home : AppRoutes.onboarding;
+    // Always start with the splash screen; it decides where to route next so
+    // the original onboarding behaviour is preserved.
+    _initialRoute = AppRoutes.splash;
   }
 
   @override
@@ -114,6 +121,9 @@ class _BookstoreAppState extends State<BookstoreApp> {
         ChangeNotifierProvider<BookProvider>(
           create: (_) => BookProvider(firestore: _firestore),
         ),
+        ChangeNotifierProvider<ProductFeedProvider>(
+          create: (_) => ProductFeedProvider(firestore: _firestore),
+        ),
       ],
       child: Consumer<ThemeProvider>(
         builder: (context, theme, _) => MaterialApp(
@@ -137,6 +147,8 @@ Route<dynamic>? _routes(RouteSettings settings) {
   switch (settings.name) {
     case AppRoutes.onboarding:
       return _page(const OnboardingScreen(), settings);
+    case AppRoutes.splash:
+      return _page(const SplashScreen(), settings);
     case AppRoutes.login:
       return _page(const LoginScreen(), settings);
     case AppRoutes.register:
@@ -190,6 +202,10 @@ Route<dynamic>? _routes(RouteSettings settings) {
       return _page(const SettingsScreen(), settings);
     case AppRoutes.notifications:
       return _page(const NotificationsScreen(), settings);
+    case AppRoutes.aboutApp:
+      return _page(const AboutAppScreen(), settings);
+    case AppRoutes.privacyPolicy:
+      return _page(const PrivacyPolicyScreen(), settings);
     case AppRoutes.adminDashboard:
       return _page(const AdminDashboardScreen(), settings);
     case AppRoutes.adminBooks:
@@ -200,9 +216,36 @@ Route<dynamic>? _routes(RouteSettings settings) {
         settings,
       );
     case AppRoutes.adminOrders:
-      return _page(const OrderManagementScreen(), settings);
+      final args = settings.arguments as Map<String, dynamic>?;
+      return _page(
+        OrderManagementScreen(
+          userId: args?['userId'] as String?,
+          userName: args?['userName'] as String?,
+        ),
+        settings,
+      );
     case AppRoutes.adminUsers:
       return _page(const AdminUsersScreen(), settings);
+    case AppRoutes.adminCategories:
+      return _page(const ManageCategoriesScreen(), settings);
+    case AppRoutes.adminAuthors:
+      return _page(const ManageAuthorsScreen(), settings);
+    case AppRoutes.addAuthor:
+      return _page(
+        AddEditAuthorScreen(existing: settings.arguments as Author?),
+        settings,
+      );
+    case AppRoutes.authorBooks:
+      final args = settings.arguments as Map<String, dynamic>;
+      return _page(
+        AuthorBooksScreen(
+          authorId: args['authorId'] as String,
+          authorName: args['authorName'] as String,
+          authorImageUrl: args['authorImageUrl'] as String?,
+          authorBio: args['authorBio'] as String?,
+        ),
+        settings,
+      );
     default:
       return null;
   }

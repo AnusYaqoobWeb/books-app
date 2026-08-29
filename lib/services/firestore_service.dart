@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../config/constants.dart';
 import '../models/address.dart';
+import '../models/author.dart';
 import '../models/book.dart';
 import '../models/cart.dart';
 import '../models/order.dart';
@@ -59,6 +60,26 @@ class FirestoreService {
   }
 
   Future<void> deleteUserDoc(String uid) => _userRef(uid).delete();
+
+  // ==========================================================================
+  // ADMIN ACTIONS (audit log)
+  // ==========================================================================
+
+  /// Creates an admin moderation audit record.
+  Future<void> createAdminAction({
+    required String actionType,
+    required String targetUserId,
+    required String adminUserId,
+    String? reason,
+  }) {
+    return _db.collection(Collections.adminActions).add({
+      'actionType': actionType,
+      'targetUserId': targetUserId,
+      'adminUserId': adminUserId,
+      'reason': reason,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
 
   Future<void> saveFcmToken(String uid, String token) {
     return _userRef(uid).update({'fcmToken': token});
@@ -278,8 +299,9 @@ class FirestoreService {
     );
   }
 
-  /// Search across title, author and genre. Firestore has no native OR
-  /// operator, so we run three range queries and merge the results.
+  /// Searches books across title, author, and genre.
+  /// Firestore range queries are case-sensitive, so we fetch a broad candidate
+  /// set and filter client-side with case-insensitive matching.
   Future<List<Book>> searchBooks(
     String query, {
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
@@ -288,63 +310,132 @@ class FirestoreService {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return const [];
 
-    final lower = '${q.substring(0, 1).toUpperCase()}${q.substring(1)}';
-    final upper = '$lower\uf8ff';
-
-    final futures = <Future<QuerySnapshot<Map<String, dynamic>>>>[
-      _booksRef()
-          .where('title', isGreaterThanOrEqualTo: lower)
-          .where('title', isLessThanOrEqualTo: upper)
-          .orderBy('title')
-          .limit(limit)
-          .get(),
-      _booksRef()
-          .where('author', isGreaterThanOrEqualTo: lower)
-          .where('author', isLessThanOrEqualTo: upper)
-          .orderBy('author')
-          .limit(limit)
-          .get(),
-      _booksRef()
-          .where('genre', isGreaterThanOrEqualTo: lower)
-          .where('genre', isLessThanOrEqualTo: upper)
-          .orderBy('genre')
-          .limit(limit)
-          .get(),
-    ];
-
-    final results = await Future.wait(futures);
+    // Fetch a broad candidate set from Firestore.
+    // The limit is generous to ensure we don't miss valid matches.
+    final snap = await _booksRef().limit(200).get();
     final seen = <String>{};
     final books = <Book>[];
-    for (final snap in results) {
+
+    for (final doc in snap.docs) {
+      final data = doc.data();
+      final title = (data['title'] as String? ?? '').toLowerCase();
+      final author = (data['author'] as String? ?? '').toLowerCase();
+      final genre = (data['genre'] as String? ?? '').toLowerCase();
+
+      if (title.contains(q) || author.contains(q) || genre.contains(q)) {
+        if (seen.add(doc.id)) {
+          books.add(Book.fromMap(doc.id, data));
+        }
+      }
+    }
+
+    // Sort by relevance: title matches first, then author, then genre.
+    books.sort((a, b) {
+      final aTitle = a.title.toLowerCase();
+      final bTitle = b.title.toLowerCase();
+      final aAuthor = a.author.toLowerCase();
+      final bAuthor = b.author.toLowerCase();
+      final aGenre = a.genre.toLowerCase();
+      final bGenre = b.genre.toLowerCase();
+
+      int score(String t, String au, String g) {
+        if (t == q) return 100;
+        if (t.startsWith(q)) return 90;
+        if (t.contains(q)) return 80;
+        if (au == q) return 60;
+        if (au.startsWith(q)) return 55;
+        if (au.contains(q)) return 50;
+        if (g == q) return 30;
+        if (g.startsWith(q)) return 25;
+        if (g.contains(q)) return 20;
+        return 0;
+      }
+
+      final sa = score(aTitle, aAuthor, aGenre);
+      final sb = score(bTitle, bAuthor, bGenre);
+      if (sa != sb) return sb.compareTo(sa);
+      return b.rating.compareTo(a.rating);
+    });
+
+    return books.take(limit).toList();
+  }
+
+  /// Fetches books for trending derivation: bestsellers + top-rated books.
+  Future<List<Book>> fetchTrendingBooks() async {
+    final futures = await Future.wait([
+      _booksRef()
+          .where('isBestseller', isEqualTo: true)
+          .orderBy('rating', descending: true)
+          .limit(30)
+          .get(),
+      _booksRef()
+          .orderBy('rating', descending: true)
+          .limit(30)
+          .get(),
+    ]);
+    final seen = <String>{};
+    final books = <Book>[];
+    for (final snap in futures) {
       for (final book in _toBooks(snap)) {
         if (seen.add(book.id)) books.add(book);
-        if (books.length >= limit) return books;
       }
     }
     return books;
   }
 
+  /// Fetches a limited catalog for suggestion/typo detection.
+  Future<List<Book>> fetchAllBooksForSuggestions() async {
+    final snap = await _booksRef().limit(200).get();
+    return _toBooks(snap);
+  }
+
+  /// Fetches the actual min/max price from the book catalog.
+  /// Returns (min: 0, max: 5000) as fallback if no books exist.
+  Future<({double min, double max})> fetchPriceRange() async {
+    try {
+      final low = await _booksRef().orderBy('price').limit(1).get();
+      final high = await _booksRef().orderBy('price', descending: true).limit(1).get();
+      final minPrice = low.docs.isNotEmpty
+          ? (low.docs.first.data()['price'] as num?)?.toDouble() ?? 0
+          : 0.0;
+      final maxPrice = high.docs.isNotEmpty
+          ? (high.docs.first.data()['price'] as num?)?.toDouble() ?? 5000
+          : 5000.0;
+      return (min: minPrice, max: maxPrice);
+    } catch (_) {
+      return (min: 0.0, max: 5000.0);
+    }
+  }
+
   /// Prefix-based title search used for live suggestions.
   Stream<List<Book>> streamSearchSuggestions(String query, {int limit = 8}) {
-    final q = query.trim();
+    final q = query.trim().toLowerCase();
     if (q.isEmpty) return Stream.value(const []);
-    final lower = '${q.substring(0, 1).toUpperCase()}${q.substring(1)}';
-    final upper = '$lower\uf8ff';
     return _booksRef()
-        .where('title', isGreaterThanOrEqualTo: lower)
-        .where('title', isLessThanOrEqualTo: upper)
-        .orderBy('title')
-        .limit(limit)
+        .limit(200)
         .snapshots()
-        .map(_toBooks);
+        .map((snap) {
+      final books = <Book>[];
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final title = (data['title'] as String? ?? '').toLowerCase();
+        if (title.contains(q)) {
+          books.add(Book.fromMap(doc.id, data));
+          if (books.length >= limit) break;
+        }
+      }
+      return books;
+    });
   }
 
   Stream<List<Book>> streamAllBooks({int limit = AppConfig.pageSize}) {
     return _booksRef()
-        .orderBy('createdAt', descending: true)
         .limit(limit)
         .snapshots()
-        .map(_toBooks);
+        .map((snap) {
+      debugPrint('[streamAllBooks] snapshot docs=${snap.docs.length}');
+      return _toBooks(snap);
+    });
   }
 
   /// Paginated full catalog (admin book management).
@@ -355,6 +446,76 @@ class FirestoreService {
   }) async {
     var query =
         _booksRef().orderBy('createdAt', descending: true).limit(limit);
+    if (startAfter != null) query = query.startAfterDocument(startAfter);
+    final snap = await query.get();
+    return (
+      books: _toBooks(snap),
+      lastDoc: snap.docs.isEmpty ? null : snap.docs.last,
+    );
+  }
+
+  /// Paginated feed for the "Explore All Books" section on the home screen.
+  /// Orders by `createdAt` descending so newest books appear first.
+  Future<({List<Book> books, DocumentSnapshot<Map<String, dynamic>>? lastDoc})>
+      fetchFeedPage({
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    int limit = AppConfig.feedPageSize,
+  }) async {
+    var query =
+        _booksRef().orderBy('createdAt', descending: true).limit(limit);
+    if (startAfter != null) query = query.startAfterDocument(startAfter);
+    final snap = await query.get();
+    return (
+      books: _toBooks(snap),
+      lastDoc: snap.docs.isEmpty ? null : snap.docs.last,
+    );
+  }
+
+  /// Paginated feed filtered by new arrivals.
+  Future<({List<Book> books, DocumentSnapshot<Map<String, dynamic>>? lastDoc})>
+      fetchFeedNewArrivalsPage({
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    int limit = AppConfig.feedPageSize,
+  }) async {
+    var query = _booksRef()
+        .where('isNewArrival', isEqualTo: true)
+        .orderBy('createdAt', descending: true)
+        .limit(limit);
+    if (startAfter != null) query = query.startAfterDocument(startAfter);
+    final snap = await query.get();
+    return (
+      books: _toBooks(snap),
+      lastDoc: snap.docs.isEmpty ? null : snap.docs.last,
+    );
+  }
+
+  /// Paginated feed filtered by bestsellers (ordered by rating).
+  Future<({List<Book> books, DocumentSnapshot<Map<String, dynamic>>? lastDoc})>
+      fetchFeedPopularPage({
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    int limit = AppConfig.feedPageSize,
+  }) async {
+    var query = _booksRef()
+        .where('isBestseller', isEqualTo: true)
+        .orderBy('rating', descending: true)
+        .limit(limit);
+    if (startAfter != null) query = query.startAfterDocument(startAfter);
+    final snap = await query.get();
+    return (
+      books: _toBooks(snap),
+      lastDoc: snap.docs.isEmpty ? null : snap.docs.last,
+    );
+  }
+
+  /// Paginated feed for top-reviewed books (ordered by reviewCount desc).
+  Future<({List<Book> books, DocumentSnapshot<Map<String, dynamic>>? lastDoc})>
+      fetchFeedTopReviewedPage({
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    int limit = AppConfig.feedPageSize,
+  }) async {
+    var query = _booksRef()
+        .orderBy('reviewCount', descending: true)
+        .limit(limit);
     if (startAfter != null) query = query.startAfterDocument(startAfter);
     final snap = await query.get();
     return (
@@ -399,6 +560,104 @@ class FirestoreService {
       snap.docs.map((d) => Book.fromMap(d.id, d.data())).toList();
 
   // ==========================================================================
+  // AUTHORS
+  // ==========================================================================
+
+  CollectionReference<Map<String, dynamic>> _authorsRef() =>
+      _db.collection(Collections.authors);
+
+  Stream<List<Author>> streamPopularAuthors({int limit = 20}) {
+    return _authorsRef()
+        .where('isPopular', isEqualTo: true)
+        .orderBy('name')
+        .limit(limit)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => Author.fromMap(d.id, d.data()))
+            .toList());
+  }
+
+  Stream<List<Author>> streamAllAuthors() {
+    return _authorsRef()
+        .orderBy('name')
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => Author.fromMap(d.id, d.data()))
+            .toList());
+  }
+
+  Future<List<Author>> fetchAllAuthors() async {
+    final snap = await _authorsRef().orderBy('name').get();
+    return snap.docs
+        .map((d) => Author.fromMap(d.id, d.data()))
+        .toList();
+  }
+
+  Stream<List<Book>> streamBooksByAuthorId(String authorId, {int limit = 50}) {
+    return _booksRef()
+        .where('authorId', isEqualTo: authorId)
+        .limit(limit)
+        .snapshots()
+        .map(_toBooks);
+  }
+
+  Stream<List<Book>> streamBooksByAuthor({
+    required String authorId,
+    required String authorName,
+    int limit = 50,
+  }) {
+    return _booksRef().snapshots().map((snap) {
+      final books = _toBooks(snap);
+      final normName = authorName.trim().toLowerCase();
+      return books.where((b) {
+        if (authorId.isNotEmpty && b.authorId == authorId) return true;
+        if (normName.isNotEmpty &&
+            b.author.trim().toLowerCase() == normName) {
+          return true;
+        }
+        return false;
+      }).take(limit).toList();
+    });
+  }
+
+  Future<int> countBooksByAuthorId(String authorId) async {
+    final snap = await _booksRef()
+        .where('authorId', isEqualTo: authorId)
+        .get();
+    return snap.docs.length;
+  }
+
+  String newAuthorId() => _authorsRef().doc().id;
+
+  Future<void> createAuthor(Author author) {
+    return _authorsRef().doc(author.id).set(author.toMap());
+  }
+
+  Future<void> updateAuthor(String id, Map<String, dynamic> data) {
+    data['updatedAt'] = DateTime.now();
+    return _authorsRef().doc(id).update(data);
+  }
+
+  Future<void> deleteAuthor(String id) => _authorsRef().doc(id).delete();
+
+  Future<Author?> fetchAuthor(String id) async {
+    final snap = await _authorsRef().doc(id).get();
+    if (!snap.exists) return null;
+    return Author.fromMap(snap.id, snap.data() ?? {});
+  }
+
+  Stream<Author?> streamAuthor(String id) {
+    return _authorsRef().doc(id).snapshots().map((snap) {
+      if (!snap.exists) return null;
+      return Author.fromMap(snap.id, snap.data() ?? {});
+    });
+  }
+
+  Stream<int> streamAuthorCount() {
+    return _authorsRef().snapshots().map((s) => s.docs.length);
+  }
+
+  // ==========================================================================
   // CATEGORIES
   // ==========================================================================
 
@@ -409,6 +668,48 @@ class FirestoreService {
         .snapshots()
         .map((snap) =>
             snap.docs.map((d) => Category.fromMap(d.id, d.data())).toList());
+  }
+
+  String newCategoryId() => _db.collection(Collections.categories).doc().id;
+
+  Future<void> createCategory(Category category) async {
+    final data = category.toMap();
+    data['createdAt'] = FieldValue.serverTimestamp();
+    data['updatedAt'] = FieldValue.serverTimestamp();
+    debugPrint('[FirestoreService] Creating category: ${category.name} (id=${category.id})');
+    await _db
+        .collection(Collections.categories)
+        .doc(category.id)
+        .set(data);
+    debugPrint('[FirestoreService] Category created successfully: ${category.id}');
+  }
+
+  Future<void> updateCategory(String id, Map<String, dynamic> data) async {
+    data['updatedAt'] = FieldValue.serverTimestamp();
+    debugPrint('[FirestoreService] Updating category: $id');
+    await _db.collection(Collections.categories).doc(id).update(data);
+    debugPrint('[FirestoreService] Category updated successfully: $id');
+  }
+
+  Future<void> deleteCategory(String id) async {
+    debugPrint('[FirestoreService] Deleting category: $id');
+    await _db.collection(Collections.categories).doc(id).delete();
+    debugPrint('[FirestoreService] Category deleted successfully: $id');
+  }
+
+  /// Returns true if a category with the given [name] already exists.
+  /// Optionally excludes [excludeId] (used when editing to skip the current doc).
+  Future<bool> categoryNameExists(String name, {String? excludeId}) async {
+    final trimmed = name.trim();
+    final snap = await _db
+        .collection(Collections.categories)
+        .where('name', isEqualTo: trimmed)
+        .limit(10)
+        .get();
+    if (excludeId != null) {
+      return snap.docs.any((d) => d.id != excludeId);
+    }
+    return snap.docs.isNotEmpty;
   }
 
   // ==========================================================================
@@ -630,6 +931,10 @@ class FirestoreService {
             coverImageUrl: cartItems[i].coverImageUrl,
             quantity: cartItems[i].quantity,
             price: cartItems[i].priceAtTime,
+            originalPrice: bookSnaps[i].exists
+                ? ((bookSnaps[i].data()?['price'] as num?)?.toDouble() ??
+                    cartItems[i].priceAtTime)
+                : cartItems[i].priceAtTime,
           ).toMap(),
       ];
       final storedPayment = isCod
@@ -842,147 +1147,7 @@ class FirestoreService {
     return _db.collection(Collections.notifications).doc(id).delete();
   }
 
-  // ==========================================================================
-  // DEMO SEED (admin-only convenience for first run)
-  // ==========================================================================
 
-  Future<void> seedDemoData() async {
-    final batch = _db.batch();
-    final now = DateTime.now();
-
-    const genres = [
-      ('Fiction', 'menu_book'),
-      ('Mystery & Thriller', 'psychology'),
-      ('Science Fiction', 'rocket_launch'),
-      ('Romance', 'favorite'),
-      ('Non-fiction', 'lightbulb'),
-      ('Self-help', 'self_improvement'),
-      ('Biography', 'person'),
-      ('Children', 'child_care'),
-      ('Poetry', 'edit_note'),
-      ('Fantasy', 'auto_stories'),
-    ];
-    for (var i = 0; i < genres.length; i++) {
-      batch.set(
-        _db.collection(Collections.categories).doc(genres[i].$1.toLowerCase()),
-        {
-          'name': genres[i].$1,
-          'iconName': genres[i].$2,
-          'bookCount': 0,
-          'createdAt': now,
-        },
-      );
-    }
-
-    const seeds = [
-      (
-        title: 'The Silent Harbor',
-        author: 'Elena Marsh',
-        genre: 'Fiction',
-        desc: 'A lighthouse keeper discovers a shipwreck that changes everything about her coastal hometown. A slow-burning literary mystery about memory, grief and the tides that carry secrets.',
-        price: 499.0,
-      ),
-      (
-        title: 'Code and Conscience',
-        author: 'Dr. Amira Hassan',
-        genre: 'Non-fiction',
-        desc: 'An ethicist and an engineer walk into the AI boom. A practical, non-technical look at building responsible software in a world that moves faster than our values.',
-        price: 649.0,
-      ),
-      (
-        title: 'Midnight in the Archive',
-        author: 'Theo Brandt',
-        genre: 'Mystery & Thriller',
-        desc: 'A junior archivist at a national library uncovers a hidden catalog of books that were never published — and the reasons behind their silence. Part thriller, part love letter to libraries.',
-        price: 399.0,
-      ),
-      (
-        title: 'A Garden of Wild Words',
-        author: 'Priya Iyer',
-        genre: 'Poetry',
-        desc: 'Poems about growing up between two cultures — soil, spice, monsoon rain and the language of mothers. Winner of the Willow Prize for poetry.',
-        price: 299.0,
-      ),
-      (
-        title: 'The Quantum Orchard',
-        author: 'Dr. Lena Voss',
-        genre: 'Science Fiction',
-        desc: 'On a generation ship bound for Tau Ceti, a botanist grows the last trees of Earth — until one of them starts solving equations. A bold meditation on consciousness.',
-        price: 549.0,
-      ),
-      (
-        title: 'Beneath the Peepal Tree',
-        author: 'Rohan Mehta',
-        genre: 'Fiction',
-        desc: 'Three generations of a family return to their ancestral village, where an old peepal tree holds the memory of a secret that could heal them all.',
-        price: 449.0,
-      ),
-      (
-        title: 'The Last Lighthouse',
-        author: 'Elena Marsh',
-        genre: 'Fiction',
-        desc: 'When automation replaces every lighthouse on the coast, the final keeper refuses to leave. A quiet fable about purpose, stubbornness and the sea.',
-        price: 399.0,
-      ),
-      (
-        title: 'Digital Minimalism for Families',
-        author: 'Prof. Sarah Whitmore',
-        genre: 'Self-help',
-        desc: 'A research-backed guide to reclaiming attention at home: screen boundaries, tech rituals and the art of doing nothing on purpose.',
-        price: 349.0,
-      ),
-      (
-        title: 'The Alchemist\'s Daughter',
-        author: 'Nadia Rahman',
-        genre: 'Fantasy',
-        desc: 'In a city where magic is outlawed, a young alchemist inherits her father\'s forbidden workshop and a formula that could end the ban — or start a war.',
-        price: 599.0,
-      ),
-      (
-        title: 'Salt and Ash',
-        author: 'Priya Iyer',
-        genre: 'Biography',
-        desc: 'A daughter\'s memoir of her grandmother, a freedom-fighter who never spoke of the past — until the family\'s spice shop was threatened by a developer.',
-        price: 499.0,
-      ),
-      (
-        title: 'When Stars Forget to Fall',
-        author: 'Leo Castellano',
-        genre: 'Romance',
-        desc: 'Two astronomers working opposite shifts at the same observatory fall in love through a shared logbook. A tender story of timing, distance and light.',
-        price: 379.0,
-      ),
-      (
-        title: 'The Monkey and the Moon',
-        author: 'Aisha Khan',
-        genre: 'Children',
-        desc: 'A mischievous little monkey learns that the moon he loves is not a banana. A playful picture book about wonder, with 32 full-colour illustrations.',
-        price: 249.0,
-      ),
-    ];
-
-    for (var i = 0; i < seeds.length; i++) {
-      final s = seeds[i];
-      batch.set(_booksRef().doc(), {
-        'title': s.title,
-        'author': s.author,
-        'genre': s.genre,
-        'description': s.desc,
-        'coverImageUrl': '',
-        'price': s.price,
-        'rating': 4.5 - (i % 5) * 0.1,
-        'reviewCount': 0,
-        'ratingSum': 0,
-        'stockQuantity': 25 + i * 5,
-        'isBestseller': i < 4,
-        'isNewArrival': i >= 8,
-        'publishedDate': now.subtract(Duration(days: i * 30)),
-        'createdAt': now.subtract(Duration(hours: i)),
-      });
-    }
-
-    await batch.commit();
-  }
 
   // ==========================================================================
   // ADMIN STATS
@@ -1019,13 +1184,19 @@ class Category {
   final String id;
   final String name;
   final String iconName;
+  final String imageUrl;
   final int bookCount;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
 
   const Category({
     required this.id,
     required this.name,
     required this.iconName,
+    this.imageUrl = '',
     this.bookCount = 0,
+    this.createdAt,
+    this.updatedAt,
   });
 
   factory Category.fromMap(String id, Map<String, dynamic> map) {
@@ -1033,8 +1204,22 @@ class Category {
       id: id,
       name: map['name'] as String? ?? id,
       iconName: map['iconName'] as String? ?? 'menu_book',
+      imageUrl: map['imageUrl'] as String? ?? '',
       bookCount: (map['bookCount'] as num?)?.toInt() ?? 0,
+      createdAt: (map['createdAt'] as dynamic)?.toDate(),
+      updatedAt: (map['updatedAt'] as dynamic)?.toDate(),
     );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'name': name,
+      'iconName': iconName,
+      'imageUrl': imageUrl,
+      'bookCount': bookCount,
+      if (createdAt != null) 'createdAt': createdAt,
+      if (updatedAt != null) 'updatedAt': updatedAt,
+    };
   }
 }
 
