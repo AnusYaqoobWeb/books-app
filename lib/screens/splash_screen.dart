@@ -1,21 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/constants.dart';
 
-/// DEPRECATED – this screen is no longer part of the navigation flow.
-/// Kept only so existing imports (if any) do not break.
-@Deprecated('Use onboarding screen or home screen instead')
-class SplashScreen extends StatelessWidget {
+/// Startup splash shown right after the native launch screen.
+///
+/// Routes the user to onboarding (first run) or home afterwards, so the
+/// original onboarding behaviour is preserved.
+class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
   @override
+  State<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends State<SplashScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _redirect();
+  }
+
+  Future<void> _redirect() async {
+    final prefs = await SharedPreferences.getInstance();
+    final onboardingSeen =
+        prefs.getBool(AppConfig.onboardingSeenKey) ?? false;
+    if (!mounted) return;
+    Navigator.of(context).pushReplacementNamed(
+      onboardingSeen ? AppRoutes.home : AppRoutes.onboarding,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    // Immediately redirect to home so nothing breaks if this is ever pushed.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (context.mounted) {
-        Navigator.of(context).pushReplacementNamed(AppRoutes.home);
-      }
-    });
     return const Scaffold(
       body: Center(child: CircularProgressIndicator()),
     );

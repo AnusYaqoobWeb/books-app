@@ -10,8 +10,19 @@ import 'admin_guard.dart';
 
 /// Admin order management: status filter chips, search by ID,
 /// dropdown status updates (with user notifications).
+/// When [userId] is provided, shows only that user's orders.
 class OrderManagementScreen extends StatefulWidget {
-  const OrderManagementScreen({super.key});
+  const OrderManagementScreen({
+    super.key,
+    this.userId,
+    this.userName,
+  });
+
+  /// If set, only orders belonging to this user are shown.
+  final String? userId;
+
+  /// Display name for the user whose orders are shown.
+  final String? userName;
 
   @override
   State<OrderManagementScreen> createState() => _OrderManagementScreenState();
@@ -21,11 +32,17 @@ class _OrderManagementScreenState extends State<OrderManagementScreen> {
   String _statusFilter = 'all';
   String _query = '';
 
+  bool get _isFiltered => widget.userId != null;
+
   @override
   Widget build(BuildContext context) {
     return AdminGuard(
       child: Scaffold(
-        appBar: AppBar(title: const Text('Manage Orders')),
+        appBar: AppBar(
+          title: Text(_isFiltered
+              ? '${widget.userName ?? 'User'}\'s Orders'
+              : 'Manage Orders'),
+        ),
         body: Column(
           children: [
             _filterChips(),
@@ -41,7 +58,11 @@ class _OrderManagementScreenState extends State<OrderManagementScreen> {
             ),
             Expanded(
               child: StreamBuilder<List<Order>>(
-                stream: context.read<FirestoreService>().streamAllOrders(),
+                stream: _isFiltered
+                    ? context
+                        .read<FirestoreService>()
+                        .streamUserOrders(widget.userId!)
+                    : context.read<FirestoreService>().streamAllOrders(),
                 builder: (context, snap) {
                   if (!snap.hasData) {
                     return const Center(child: CircularProgressIndicator());
@@ -153,12 +174,34 @@ class _OrderManagementScreenState extends State<OrderManagementScreen> {
   }
 
   Widget _chip(String value, String label) {
+    final selected = _statusFilter == value;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: FilterChip(
-        label: Text(label),
-        selected: _statusFilter == value,
+        label: Text(
+          label,
+          style: TextStyle(
+            color: selected
+                ? Colors.white
+                : isDark
+                    ? Colors.white
+                    : AppColors.textPrimary,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
+        selected: selected,
         onSelected: (_) => setState(() => _statusFilter = value),
+        selectedColor: isDark ? Theme.of(context).colorScheme.primary : null,
+        checkmarkColor: Colors.white,
+        backgroundColor:
+            isDark ? const Color(0xFF2A2A2A) : null,
+        side: isDark
+            ? BorderSide(
+                color: selected
+                    ? Theme.of(context).colorScheme.primary
+                    : AppColors.outlineDark)
+            : null,
       ),
     );
   }

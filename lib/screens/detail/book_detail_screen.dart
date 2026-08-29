@@ -125,37 +125,95 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                   },
                 ),
               ),
-              const SliverToBoxAdapter(
-                child: SectionHeader(title: AppStrings.relatedBooks),
-              ),
               SliverToBoxAdapter(
                 child: StreamBuilder<List<Book>>(
-                  stream: fs.streamRelatedBooks(book.genre, book.id),
+                  stream: fs.streamAllBooks(limit: 100),
                   builder: (context, relSnap) {
-                    if (!relSnap.hasData) return const ShimmerBookList();
-                    final related = relSnap.data ?? const [];
-                    if (related.isEmpty) {
+                    debugPrint('RELATED: snapshot connection = ${relSnap.connectionState}');
+                    debugPrint('RELATED: snapshot hasError = ${relSnap.hasError}');
+                    if (relSnap.hasError) {
+                      debugPrint('RELATED: error = ${relSnap.error}');
+                    }
+                    debugPrint('RELATED: snapshot hasData = ${relSnap.hasData}');
+                    if (relSnap.hasData) {
+                      final allBooks = relSnap.data!;
+                      debugPrint('RELATED: all books count = ${allBooks.length}');
+                      for (final b in allBooks) {
+                        debugPrint('RELATED: book id=${b.id} title="${b.title}" genre="${b.genre}"');
+                      }
+                    }
+                    if (!relSnap.hasData) {
+                      if (relSnap.hasError) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          child: Center(
+                            child: Text(
+                              'Failed to load related books: ${relSnap.error}',
+                              style: const TextStyle(color: Colors.red),
+                            ),
+                          ),
+                        );
+                      }
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 16),
+                        child: Center(
+                          child: SizedBox(
+                            height: 310,
+                            child: ShimmerBookList(),
+                          ),
+                        ),
+                      );
+                    }
+                    final allBooks = relSnap.data!;
+                    final currentGenre = book.genre.trim().toLowerCase();
+                    debugPrint('RELATED: current book id = ${book.id}');
+                    debugPrint('RELATED: current book title = ${book.title}');
+                    debugPrint('RELATED: current book genre = $currentGenre');
+                    final otherBooks = allBooks
+                        .where((b) => b.id != book.id)
+                        .toList();
+                    debugPrint('RELATED: other books count = ${otherBooks.length}');
+                    final sameGenreBooks = otherBooks
+                        .where((b) =>
+                            b.genre.trim().toLowerCase() == currentGenre)
+                        .toList();
+                    debugPrint('RELATED: same genre count = ${sameGenreBooks.length}');
+                    final related = sameGenreBooks.isNotEmpty
+                        ? sameGenreBooks
+                        : otherBooks;
+                    final visibleBooks = related.take(10).toList();
+                    debugPrint('RELATED: final related count = ${visibleBooks.length}');
+                    if (visibleBooks.isEmpty) {
                       return const SizedBox.shrink();
                     }
-                    return SizedBox(
-                      height: 310,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        itemCount: related.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(width: 14),
-                        itemBuilder: (context, i) => BookCard(
-                          book: related[i],
-                          hero: true,
-                          onTap: () {
-                            Navigator.of(context).pushNamed(
-                              AppRoutes.bookDetail,
-                              arguments: related[i].id,
-                            );
-                          },
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SectionHeader(
+                            title: AppStrings.relatedBooks),
+                        SizedBox(
+                          height: 310,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 16),
+                            itemCount: visibleBooks.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 14),
+                            itemBuilder: (context, i) => BookCard(
+                              book: visibleBooks[i],
+                              width: 140,
+                              hero: true,
+                              onTap: () {
+                                Navigator.of(context).pushNamed(
+                                  AppRoutes.bookDetail,
+                                  arguments: visibleBooks[i].id,
+                                );
+                              },
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     );
                   },
                 ),
@@ -331,16 +389,51 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          Row(
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                Formatters.price(book.price),
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  color: AppColors.primary,
-                  fontWeight: FontWeight.w700,
+              if (book.hasValidSale) ...[
+                Text(
+                  Formatters.price(book.price),
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    decoration: TextDecoration.lineThrough,
+                    decorationColor: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
-              const Spacer(),
+                Text(
+                  Formatters.price(book.effectivePrice),
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.error,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    '${book.discountPercentage}% OFF',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ] else
+                Text(
+                  Formatters.price(book.price),
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

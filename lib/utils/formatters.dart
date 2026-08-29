@@ -16,6 +16,8 @@ class Formatters {
 
   static String date(DateTime d) => DateFormat('dd MMM yyyy').format(d);
 
+  static String dateMonthYear(DateTime d) => DateFormat('MMMM yyyy').format(d);
+
   static String dateTime(DateTime d) => DateFormat('dd MMM yyyy, hh:mm a').format(d);
 
   /// "5 min ago", "2 days ago", "12 Aug 2026"…

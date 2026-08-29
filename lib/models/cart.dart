@@ -54,7 +54,7 @@ class CartItem {
       title: book.title,
       coverImageUrl: book.coverImageUrl,
       quantity: quantity,
-      priceAtTime: book.price,
+      priceAtTime: book.effectivePrice,
     );
   }
 }

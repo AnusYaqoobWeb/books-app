@@ -188,13 +188,30 @@ class _WishlistCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              Text(
-                Formatters.price(book.price),
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: AppColors.primary,
-                  fontWeight: FontWeight.w700,
+              if (book.hasValidSale) ...[
+                Text(
+                  Formatters.price(book.price),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    decoration: TextDecoration.lineThrough,
+                    decorationColor: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
+                Text(
+                  Formatters.price(book.effectivePrice),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ] else
+                Text(
+                  Formatters.price(book.price),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               const SizedBox(height: 6),
               SizedBox(
                 width: double.infinity,

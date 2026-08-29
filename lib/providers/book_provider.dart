@@ -83,6 +83,37 @@ class BookProvider extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // Trending + suggestion helpers
+  // ---------------------------------------------------------------------------
+
+  /// Fetches books for trending derivation (bestsellers + high-rated).
+  Future<List<Book>> fetchTrendingBooks() async {
+    try {
+      return await _firestore.fetchTrendingBooks();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Fetches all books for suggestion/typo detection (limited, efficient).
+  Future<List<Book>> fetchAllBooksForSuggestions() async {
+    try {
+      return await _firestore.fetchAllBooksForSuggestions();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Fetches the actual min/max price from the catalog.
+  Future<({double min, double max})> fetchPriceRange() async {
+    try {
+      return await _firestore.fetchPriceRange();
+    } catch (_) {
+      return (min: 0.0, max: 5000.0);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Genre browsing with pagination
   // ---------------------------------------------------------------------------
 

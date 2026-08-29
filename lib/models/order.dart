@@ -10,6 +10,7 @@ class OrderItem {
   final String coverImageUrl;
   final int quantity;
   final double price;
+  final double originalPrice;
 
   const OrderItem({
     required this.bookId,
@@ -18,6 +19,7 @@ class OrderItem {
     required this.coverImageUrl,
     required this.quantity,
     required this.price,
+    this.originalPrice = 0,
   });
 
   factory OrderItem.fromMap(Map<String, dynamic> map) {
@@ -28,6 +30,7 @@ class OrderItem {
       coverImageUrl: map['coverImageUrl'] as String? ?? '',
       quantity: (map['quantity'] as num?)?.toInt() ?? 1,
       price: (map['price'] as num?)?.toDouble() ?? 0,
+      originalPrice: (map['originalPrice'] as num?)?.toDouble() ?? 0,
     );
   }
 
@@ -39,6 +42,7 @@ class OrderItem {
       'coverImageUrl': coverImageUrl,
       'quantity': quantity,
       'price': price,
+      'originalPrice': originalPrice,
     };
   }
 

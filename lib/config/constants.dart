@@ -29,6 +29,12 @@ class AppConfig {
   static const int maxWishlist = 200;
 
   // ---------------------------------------------------------------------------
+  // Product feed
+  // ---------------------------------------------------------------------------
+  static const int feedPageSize = 12;
+  static const int feedPrefetchThreshold = 4;
+
+  // ---------------------------------------------------------------------------
   // Cloud Storage paths
   // ---------------------------------------------------------------------------
   static const String bookCoversPath = 'books/covers';
@@ -93,6 +99,8 @@ class Collections {
   static const String orders = 'orders';
   static const String categories = 'categories';
   static const String notifications = 'notifications';
+  static const String adminActions = 'adminActions';
+  static const String authors = 'authors';
 }
 
 /// Route names used with the central [onGenerateRoute] table in app.dart.
@@ -121,11 +129,17 @@ class AppRoutes {
   static const String payments = '/payments';
   static const String settings = '/settings';
   static const String notifications = '/notifications';
+  static const String aboutApp = '/about-app';
+  static const String privacyPolicy = '/privacy-policy';
   static const String adminDashboard = '/admin';
   static const String adminBooks = '/admin/books';
   static const String addBook = '/admin/add-book';
   static const String adminOrders = '/admin/orders';
   static const String adminUsers = '/admin/users';
+  static const String adminCategories = '/admin/categories';
+  static const String adminAuthors = '/admin/authors';
+  static const String addAuthor = '/admin/add-author';
+  static const String authorBooks = '/author-books';
 }
 
 /// Order statuses used across the app.
@@ -196,6 +210,16 @@ class AppStrings {
   static const String popularAuthors = 'Popular Authors';
   static const String relatedBooks = 'Related Books';
   static const String viewAll = 'See All';
+  static const String exploreAllBooks = 'Explore All Books';
+  static const String all = 'All';
+  static const String newArrivalsTab = 'New';
+  static const String popular = 'Popular';
+  static const String topReviewed = 'Top Reviewed';
+  static const String youveReachedTheEnd = 'You\'ve reached the end';
+  static const String noBooksAvailable = 'No books available yet.';
+  static const String noBooksAvailableBody = 'Check back soon — new titles are added regularly.';
+  static const String feedLoadError = 'Failed to load more books.';
+  static const String feedRetry = 'Retry';
 
   // Book detail
   static const String addToCart = 'Add to Cart';
@@ -276,6 +300,10 @@ class AppStrings {
   static const String privacyPolicy = 'Privacy Policy';
   static const String version = 'Version 1.0.0';
 
+  // Routes
+  static const String aboutAppRoute = '/about-app';
+  static const String privacyPolicyRoute = '/privacy-policy';
+
   // Misc
   static const String save = 'Save';
   static const String cancel = 'Cancel';
@@ -290,4 +318,18 @@ class AppStrings {
   static const String retry = 'Retry';
   static const String somethingWentWrong = 'Something went wrong. Please try again.';
   static const String offline = 'You appear to be offline. Check your connection.';
+
+  // Authors
+  static const String authors = 'Authors';
+  static const String manageAuthors = 'Manage Authors';
+  static const String addAuthor = 'Add Author';
+  static const String editAuthor = 'Edit Author';
+  static const String authorName = 'Author Name';
+  static const String authorBio = 'Bio (optional)';
+  static const String markAsPopular = 'Mark as Popular';
+  static const String booksByAuthor = 'Books by this author';
+  static const String noBooksByAuthor = 'No books by this author yet.';
+  static const String noAuthors = 'No authors yet';
+  static const String deleteAuthorConfirm = 'Are you sure you want to delete this author?';
+  static const String authorHasBooks = 'This author still has books. Remove or reassign them first.';
 }

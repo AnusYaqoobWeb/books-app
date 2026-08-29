@@ -115,7 +115,13 @@ class AppTheme {
                 borderRadius: BorderRadius.circular(12)),
             side: BorderSide(
                 color: isDark ? AppColors.outlineDark : AppColors.outline),
-            labelStyle: textStyle.copyWith(fontSize: 13),
+            backgroundColor:
+                isDark ? AppColors.surfaceDark : colorScheme.surface,
+            selectedColor: isDark ? colorScheme.secondaryContainer : null,
+            labelStyle: textStyle.copyWith(
+              fontSize: 13,
+              color: isDark ? Colors.white : AppColors.textPrimary,
+            ),
           ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
